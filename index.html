@@ -15,7 +15,9 @@ body{display:-webkit-box;display:flex;-webkit-box-align:center;align-items:cente
 .poster{width:var(--w);height:calc(var(--w)*1.5);background:#0c1630;display:-webkit-box;display:flex;-webkit-box-orient:vertical;flex-direction:column;
   padding:calc(var(--w)*.09) calc(var(--w)*.09) calc(var(--w)*.07);box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.06);position:relative;flex:none}
 .poster:after{content:"";position:absolute;top:3.2%;right:3.2%;bottom:3.2%;left:3.2%;border:1px solid rgba(242,241,236,.33);pointer-events:none}
-canvas{width:calc(var(--w)*.82);height:calc(var(--w)*.82);display:block;flex:none}
+#bg{position:fixed;top:0;left:0;width:100%;height:100%;z-index:0;display:block}
+.poster{z-index:1}
+#c{width:calc(var(--w)*.82);height:calc(var(--w)*.82);display:block;flex:none}
 .txt{-webkit-box-flex:1;flex:1;display:-webkit-box;display:flex;-webkit-box-orient:vertical;flex-direction:column;-webkit-box-pack:center;justify-content:center;-webkit-box-align:center;align-items:center;text-align:center}
 h1{margin:0;font:italic 400 calc(var(--w)*.075)/1.05 'Cormorant Garamond',Georgia,serif}
 .line{width:28%;height:1px;background:rgba(242,241,236,.4);margin:.8em 0 .7em}
@@ -24,6 +26,7 @@ h1{margin:0;font:italic 400 calc(var(--w)*.075)/1.05 'Cormorant Garamond',Georgi
 </style>
 </head>
 <body>
+<canvas id="bg" aria-hidden="true"></canvas>
 <div class="poster">
   <canvas id="c" aria-label="Star map of the sky above Tel Shikmona, 30 October 2025, 20:00"></canvas>
   <div class="txt">
@@ -189,6 +192,36 @@ const bodies = ['Saturn', 'Jupiter', 'Mars', 'Venus', 'Mercury'].map(k => ({ k, 
 const moon = hz(eph.Moon.ra, eph.Moon.de); moon[0] -= 0.95 * cos(moon[0]);
 const sunH = hz(eph.Sun.ra, eph.Sun.de);
 
+
+// falling stars: the Taurids were active that night (2025 was a Taurid fireball "swarm" year), radiant in Taurus
+const RADIANT = hz(45, 14);
+let rs = 2025; const rnd = () => (rs = (rs * 16807) % 2147483647) / 2147483647;
+function meteor(ctx, m, now, s) {
+  const t = (now - m.t0) / m.dur; if (t > 1) return false;
+  const a = Math.sin(Math.PI * Math.min(1, t * 1.15)), hx = m.x + m.dx * m.len * t, hy = m.y + m.dy * m.len * t, tl = m.len * Math.min(0.7, t * 1.1);
+  const gr = ctx.createLinearGradient(hx, hy, hx - m.dx * tl, hy - m.dy * tl);
+  gr.addColorStop(0, `rgba(${m.col},${0.95 * a})`); gr.addColorStop(1, `rgba(${m.col},0)`);
+  ctx.strokeStyle = gr; ctx.lineWidth = m.w * s; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx - m.dx * tl, hy - m.dy * tl); ctx.stroke();
+  const hg = ctx.createRadialGradient(hx, hy, 0, hx, hy, m.w * 4 * s); hg.addColorStop(0, `rgba(255,255,255,${a})`); hg.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = hg; ctx.fillRect(hx - m.w * 4 * s, hy - m.w * 4 * s, m.w * 8 * s, m.w * 8 * s);
+  return true;
+}
+const mapMeteors = []; let nextMap = 4000;
+const bg = document.getElementById('bg'), bgc = bg.getContext('2d'), bgStars = [], bgMeteors = []; let nextBg = 2500, BW = 0, BH = 0, bpx = 1;
+function fitBg() { bpx = Math.min(window.devicePixelRatio || 1, 2); BW = bg.width = Math.round(window.innerWidth * bpx); BH = bg.height = Math.round(window.innerHeight * bpx);
+  bgStars.length = 0; for (let i = 0; i < 220; i++) bgStars.push([rnd() * BW, rnd() * BH, rnd() * 0.9 + 0.3, rnd() * 6]); }
+window.addEventListener('resize', fitBg); fitBg();
+window.shootingStar = () => { nextMap = 0; nextBg = 0; };
+function drawBg(now) {
+  bgc.clearRect(0, 0, BW, BH);
+  for (const [x, y, r, ph] of bgStars) { bgc.fillStyle = `rgba(220,225,255,${0.25 + 0.2 * Math.sin(now / 900 + ph)})`; bgc.fillRect(x, y, r * bpx, r * bpx); }
+  if (!reduce && now > nextBg) { const fire = rnd() < 0.25, ang = (200 + rnd() * 40) * R;
+    bgMeteors.push({ x: BW * (0.3 + rnd() * 0.7), y: BH * rnd() * 0.5, dx: Math.cos(ang), dy: -Math.sin(ang), len: Math.min(BW, BH) * (fire ? 0.5 : 0.3), dur: fire ? 1600 : 900, w: fire ? 2.6 : 1.4, col: fire ? '255,214,170' : '235,240,255', t0: now });
+    nextBg = now + 3500 + rnd() * 6500; }
+  for (let i = bgMeteors.length - 1; i >= 0; i--) if (!meteor(bgc, bgMeteors[i], now, bpx)) bgMeteors.splice(i, 1);
+}
+
 function fit() { const vw = window.innerWidth, vh = window.innerHeight, w = Math.max(280, Math.min(vw - 32, (vh - 32) / 1.5, 640));
   document.documentElement.style.setProperty('--w', w + 'px'); px = Math.min(window.devicePixelRatio || 1, 2); N = cv.width = cv.height = Math.round(cv.clientWidth * px); C = N / 2; RAD = N / 2 - 2 * px; }
 addEventListener('resize', fit); fit();
@@ -199,6 +232,7 @@ function line(pts, k = 1) { g.beginPath(); let on = false;
 
 function draw(now) {
   const T = reduce ? 99 : (now - t0) / 1000;
+  drawBg(now);
   g.clearRect(0, 0, N, N);
   g.save(); g.beginPath(); g.arc(C, C, RAD, 0, 7); g.clip();
   g.fillStyle = '#081026'; g.fillRect(0, 0, N, N);
@@ -233,6 +267,11 @@ function draw(now) {
     const tx = r * (1 - 2 * k); g.fillStyle = '#fbf6e8'; g.beginPath(); g.arc(0, 0, r, -Math.PI / 2, Math.PI / 2, false);
     g.ellipse(0, 0, Math.abs(tx), r, 0, Math.PI / 2, tx > 0 ? -Math.PI / 2 : Math.PI * 1.5, tx > 0); g.fill(); g.restore();
     g.fillStyle = `rgba(255,248,230,${f})`; g.fillText('Moon', x + r + 6 * px, y); }
+  if (!reduce && now > t0 + nextMap) { const [rx, ry] = P(RADIANT[0], RADIANT[1]), ang = rnd() * 6.283, d = RAD * (0.15 + rnd() * 0.7);
+    let x = C + Math.cos(ang) * d, y = C + Math.sin(ang) * d, dx = x - rx, dy = y - ry; const l = Math.hypot(dx, dy) || 1, fire = rnd() < 0.3;
+    mapMeteors.push({ x, y, dx: dx / l, dy: dy / l, len: RAD * (fire ? 0.75 : 0.45), dur: fire ? 1500 : 850, w: fire ? 2.4 : 1.3, col: fire ? '255,210,160' : '240,244,255', t0: now });
+    nextMap = now - t0 + 5000 + rnd() * 9000; }
+  for (let i = mapMeteors.length - 1; i >= 0; i--) if (!meteor(g, mapMeteors[i], now, px)) mapMeteors.splice(i, 1);
   g.restore();
   // rim with the four directions
   g.strokeStyle = '#f2f1ecaa'; g.lineWidth = 1.2 * px; g.beginPath(); g.arc(C, C, RAD, 0, 7); g.stroke();
